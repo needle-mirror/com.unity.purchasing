@@ -15,9 +15,18 @@ namespace UnityEditor.Purchasing.Editor.Authoring.Model
 
         string m_Path;
 
+        // Serialized so the item, and the status the Deployment window shows for it,
+        // survive a domain reload. The catalog content itself is reloaded from the file.
+        [SerializeField]
+        CatalogEntryDeploymentItem m_CatalogEntryDeploymentItem;
+
         public string Name { get; set; }
         public string Path { get => m_Path; set => SetPath(value); }
-        public CatalogEntryDeploymentItem CatalogEntryDeploymentItem { get; set; }
+        public CatalogEntryDeploymentItem CatalogEntryDeploymentItem
+        {
+            get => m_CatalogEntryDeploymentItem;
+            set => m_CatalogEntryDeploymentItem = value;
+        }
         void ISerializationCallbackReceiver.OnBeforeSerialize() { /* Not needed */ }
         void ISerializationCallbackReceiver.OnAfterDeserialize() { Name = System.IO.Path.GetFileName(Path); }
 

@@ -16,10 +16,11 @@ using ILogger = UnityEditor.Purchasing.Editor.Authoring.Core.Logger.ILogger;
 namespace UnityEditor.Purchasing.Editor.Authoring.Deployment
 {
     /// <summary>
-    /// Compares local catalog items against the remote and reports only discrepancies.
-    /// Sync is triggered by local actions, so a positive "Up to date" would go stale as soon
-    /// as the remote changed; items that match the remote keep a prior "Deployed" status or
-    /// are cleared instead.
+    /// Compares local catalog items against the remote. Items that match the remote keep a prior
+    /// "Deployed" status from this session, or otherwise show "Up to date".
+    /// "Up to date" reflects the remote at the time of the sync, which runs on each domain reload,
+    /// local file change and environment change. An empty status would read as "never deployed",
+    /// for example for a CSV entry, which is rebuilt rather than kept through a domain reload.
     /// </summary>
     class SyncItemsWithRemoteCommand : Command
     {
@@ -378,7 +379,7 @@ namespace UnityEditor.Purchasing.Editor.Authoring.Deployment
         /// <summary>
         /// Remembers which items carried a "Deployed" status before the sync overwrote it with
         /// "Checking", so a user's deploy result survives a sync that finds nothing wrong.
-        /// Any other prior status (e.g. a stale "Ahead") is deliberately dropped.
+        /// Any other prior status (e.g. a stale "Ahead") is replaced with "Up to date".
         /// </summary>
         sealed class DeployedStatusSnapshot
         {
@@ -398,7 +399,7 @@ namespace UnityEditor.Purchasing.Editor.Authoring.Deployment
             public void Clear() => m_Deployed.Clear();
 
             public DeploymentStatus StatusWhenInSync(IDeploymentItem item)
-                => m_Deployed.TryGetValue(item, out var status) ? status : DeploymentStatus.Empty;
+                => m_Deployed.TryGetValue(item, out var status) ? status : Statuses.GetUpToDate();
         }
     }
 }

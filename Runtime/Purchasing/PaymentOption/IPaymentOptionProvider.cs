@@ -55,8 +55,9 @@ namespace UnityEngine.Purchasing
     /// Implementations live alongside the UI stack they render with:
     /// <c>PaymentOptionProvider</c> for UGUI, <c>PaymentOptionProviderUITK</c> for UI Toolkit.
     /// The UITK variant compiles only when the <c>com.unity.modules.uielements</c> module is
-    /// installed in the project; projects without that module still get this interface and
-    /// the UGUI implementation.
+    /// installed in the project and, in Unity versions that ship it, the
+    /// <c>com.unity.modules.uielementscontrols</c> module; projects without them still get this
+    /// interface and the UGUI implementation.
     /// </remarks>
     public interface IPaymentOptionProvider : IDisposable
     {

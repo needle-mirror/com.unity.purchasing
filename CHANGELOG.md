@@ -1,4 +1,12 @@
 # Changelog
+## [5.6.1] - 2026-12-03
+### Changed
+- Updated the `com.unity.services.core` dependency to 1.19.1, which fixes an Editor memory leak on Unity 6000.7 and later (CoreCLR).
+
+### Fixed
+- Authoring - After the Editor reloads (for example after a script change), catalog items and routing configs keep their status in the Deployment window, such as "Deployed", instead of showing an empty status. Catalog items that match the remote and have no status from this session show "Up to date".
+- Payment Providers - In Unity versions where the UI Toolkit controls are a separate built-in package, UIElements Controls (`com.unity.modules.uielementscontrols`), projects without that package failed to compile with `error CS1069: The type name 'Button' could not be found in the namespace 'UnityEngine.UIElements'`. The UI Toolkit Purchase Options UI and `GetPaymentOptionProviderUITK()` are now only available when that package is enabled. (Since Unity IAP 5.5.0)
+
 ## [5.6.0] - 2026-11-26
 ### Added
 - Payment Providers - Added `IPaymentOptionProvider.ApplyBottomAnchoredLayout()`, `ApplyCenteredLayout()` and `ApplyAutomaticLayout()` to choose the Purchase Options UI's layout.

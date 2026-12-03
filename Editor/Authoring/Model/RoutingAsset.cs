@@ -12,9 +12,18 @@ namespace UnityEditor.Purchasing.Editor.Authoring.Model
 
         string m_Path;
 
+        // Serialized so the item, and the status the Deployment window shows for it,
+        // survive a domain reload. The routing content itself is reloaded from the file.
+        [SerializeField]
+        RoutingDeploymentItem m_RoutingDeploymentItem;
+
         public string Name { get; set; }
         public string Path { get => m_Path; set => SetPath(value); }
-        public RoutingDeploymentItem RoutingDeploymentItem { get; set; }
+        public RoutingDeploymentItem RoutingDeploymentItem
+        {
+            get => m_RoutingDeploymentItem;
+            set => m_RoutingDeploymentItem = value;
+        }
 
         void ISerializationCallbackReceiver.OnBeforeSerialize() { }
         void ISerializationCallbackReceiver.OnAfterDeserialize() { Name = System.IO.Path.GetFileNameWithoutExtension(Path); }

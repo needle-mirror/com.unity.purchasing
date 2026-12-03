@@ -1,9 +1,13 @@
+using System;
 using Unity.Services.DeploymentApi.Editor;
 
 namespace UnityEditor.Purchasing.Editor.Authoring.Core.Model
 {
+    [Serializable]
     class RoutingDeploymentItem : DeploymentItemBase
     {
+        protected RoutingDeploymentItem() { }
+
         public RoutingDeploymentItem(string path) : base(path) { }
 
         public override string Type => "Routing Config";

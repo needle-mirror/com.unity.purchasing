@@ -37,6 +37,16 @@
       "define": "IAP_UIELEMENTS"
     },
     {
+      "name": "com.unity.modules.uielementscontrols",
+      "expression": "1.0.0",
+      "define": "IAP_UIELEMENTS_CONTROLS"
+    },
+    {
+      "name": "Unity",
+      "expression": "7000.0.0a23",
+      "define": "IAP_UIELEMENTS_CONTROLS_SPLIT"
+    },
+    {
       "name": "com.unity.ugui",
       "expression": "2.0.0",
       "define": "IAP_UGUI_TMP"

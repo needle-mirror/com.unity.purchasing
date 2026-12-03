@@ -1,12 +1,15 @@
+using System;
 using System.Linq;
 using System.Runtime.Serialization;
 using Unity.Services.DeploymentApi.Editor;
 
 namespace UnityEditor.Purchasing.Editor.Authoring.Core.Model
 {
-    [DataContract]
+    [DataContract, Serializable]
     class CatalogEntryDeploymentItem : DeploymentItemBase
     {
+        protected CatalogEntryDeploymentItem() { }
+
         public CatalogEntryDeploymentItem(string path) : base(path) { }
 
         public override string Type => "Catalog Item";

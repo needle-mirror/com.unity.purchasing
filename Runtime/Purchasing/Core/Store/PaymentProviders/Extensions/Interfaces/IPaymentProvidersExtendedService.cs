@@ -80,7 +80,7 @@ namespace UnityEngine.Purchasing
         /// </remarks>
         IPaymentOptionProvider GetPaymentOptionProviderUGUI() => new PaymentOptionProvider();
 
-#if IAP_UIELEMENTS
+#if IAP_UIELEMENTS && (IAP_UIELEMENTS_CONTROLS || !IAP_UIELEMENTS_CONTROLS_SPLIT)
         /// <summary>
         /// Returns a new UI Toolkit payment-method picker. View hierarchy is built lazily on first
         /// use, on the picker's own panel: a "PaymentOptionProviderUITK" GameObject (kept across
@@ -101,7 +101,8 @@ namespace UnityEngine.Purchasing
         /// Because the picker does not render inside the game's panels, the game's theme and style
         /// sheets do not apply to it. To override the picker's USS variables, add a style sheet to
         /// that UIDocument's <see cref="UnityEngine.UIElements.UIDocument.rootVisualElement"/>.
-        /// Only available when the <c>com.unity.modules.uielements</c> module is referenced by the project.
+        /// Only available when the <c>com.unity.modules.uielements</c> module is referenced by the project,
+        /// and, in Unity versions that ship it, the <c>com.unity.modules.uielementscontrols</c> module.
         /// </summary>
         /// <returns>A new picker instance.</returns>
         IPaymentOptionProvider GetPaymentOptionProviderUITK() => new PaymentOptionProviderUITK();

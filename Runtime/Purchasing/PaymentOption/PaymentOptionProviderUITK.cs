@@ -1,4 +1,4 @@
-#if IAP_UIELEMENTS
+#if IAP_UIELEMENTS && (IAP_UIELEMENTS_CONTROLS || !IAP_UIELEMENTS_CONTROLS_SPLIT)
 #nullable enable
 using System;
 using System.Collections.Generic;

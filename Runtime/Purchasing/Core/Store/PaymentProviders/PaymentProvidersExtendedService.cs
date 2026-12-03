@@ -63,7 +63,7 @@ namespace UnityEngine.Purchasing.PaymentProviders
             return new PaymentOptionProvider(ResolveEmitter());
         }
 
-#if IAP_UIELEMENTS
+#if IAP_UIELEMENTS && (IAP_UIELEMENTS_CONTROLS || !IAP_UIELEMENTS_CONTROLS_SPLIT)
         public IPaymentOptionProvider GetPaymentOptionProviderUITK()
         {
             return new PaymentOptionProviderUITK(ResolveEmitter());

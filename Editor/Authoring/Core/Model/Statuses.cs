@@ -8,6 +8,7 @@ namespace UnityEditor.Purchasing.Editor.Authoring.Core.Model
         public const string k_Ahead = "Ahead";
         public const string k_NotDeployed = "Not Deployed";
         public const string k_Deployed = "Deployed";
+        public const string k_UpToDate = "Up to date";
 
         public static readonly DeploymentStatus FailedToLoad = new ("Failed to load", string.Empty, SeverityLevel.Error);
 
@@ -58,6 +59,9 @@ namespace UnityEditor.Purchasing.Editor.Authoring.Core.Model
 
         public static DeploymentStatus GetAhead(string details) =>
             new(k_Ahead, details, SeverityLevel.Warning);
+
+        public static DeploymentStatus GetUpToDate() =>
+            new(k_UpToDate, string.Empty, SeverityLevel.Success);
 
         public static DeploymentStatus GetNotDeployed() =>
             new(k_NotDeployed, string.Empty, SeverityLevel.Warning);
