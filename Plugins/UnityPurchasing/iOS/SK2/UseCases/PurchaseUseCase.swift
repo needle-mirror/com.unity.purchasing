@@ -47,21 +47,32 @@ public class PurchaseUseCase: NSObject, PurchaseUseCaseProtocol {
     }
 
     // Helper method to create PurchaseDetails with product information for Attribution SDK
-    private func createPurchaseDetails(from verificationResult: VerificationResult<Transaction>) async -> PurchaseDetails {
-        do {
-            let transaction = try checkVerified(verificationResult)
-            // Fetch the product first
-            if let product = await StoreKitManager.instance.getProduct(for: transaction.productID) {
-                return await PurchaseDetails(verificationResult: verificationResult, nativeProduct: product)
-            } else {
-                // Fallback without product
-                printLog("Warning: Product not available for: \(transaction.productID)")
-                return verificationResult.purchaseDetails()
-            }
-        } catch {
-            // Handle the error gracefully
-            printLog("Error verifying transaction: \(error)")
+    private func createPurchaseDetails(for transaction: Transaction, from verificationResult: VerificationResult<Transaction>) async -> PurchaseDetails {
+        // Fetch the product first
+        if let product = await StoreKitManager.instance.getProduct(for: transaction.productID) {
+            return await PurchaseDetails(verificationResult: verificationResult, nativeProduct: product)
+        } else {
+            // Fallback without product
+            printLog("Warning: Product not available for: \(transaction.productID)")
             return verificationResult.purchaseDetails()
+        }
+    }
+
+    // Answers a successful StoreKit purchase. A transaction that fails StoreKit verification is
+    // reported as a failed purchase rather than delivered: the managed side does not read `verified`,
+    // so anything returned here becomes a pending order.
+    private func answerSuccessfulPurchase(of product: Product, verification: VerificationResult<Transaction>) async -> PurchaseDetails? {
+        switch verification {
+        case .unverified(_, let error):
+            printLog("Purchase of \(product.id) failed StoreKit verification: \(error)")
+            await purchaseProductExceptionCallbacks(productID: product.id, error: "Transaction failed StoreKit verification: \(error.localizedDescription)", reason: PurchaseFailureReason.SignatureInvalid.rawValue)
+            return nil
+        case .verified(let transaction):
+            await PurchasedTransactions.shared.keep(transaction)
+            var purchaseDetails = await createPurchaseDetails(for: transaction, from: verification)
+            purchaseDetails.requestedProductId = product.id
+            purchaseDetails.impressionId = Self.impressionId
+            return purchaseDetails
         }
     }
 
@@ -127,13 +138,7 @@ public class PurchaseUseCase: NSObject, PurchaseUseCaseProtocol {
             let purchaseResult = try await product.purchase(confirmIn: (scene?.windowScene)!, options: Set(purchaseProductOptions))
             switch purchaseResult {
             case .success(let verification):
-                 if case .verified(let transaction) = verification {
-                     await PurchasedTransactions.shared.keep(transaction)
-                 }
-                 var purchaseDetails = await createPurchaseDetails(from: verification)
-                 purchaseDetails.requestedProductId = product.id
-                 purchaseDetails.impressionId = Self.impressionId
-                 return purchaseDetails
+                return await answerSuccessfulPurchase(of: product, verification: verification)
             case .userCancelled:
                 await purchaseProductExceptionCallbacks(productID: product.id, error: "UserCancelled", reason: PurchaseFailureReason.UserCancelled.rawValue)
                 return nil
@@ -146,7 +151,6 @@ public class PurchaseUseCase: NSObject, PurchaseUseCaseProtocol {
                 return nil
             }
 #else
-            // This is a signed & verified transaction. StoreKit handle transaction verification for us.
             guard let purchaseDetail = try await purchase(product, options: purchaseProductOptions) else {
                 return nil
             }
@@ -162,20 +166,14 @@ public class PurchaseUseCase: NSObject, PurchaseUseCaseProtocol {
     /**
      Purchase the `Product`. Once the StoreKit returns result of the purchase, the function checks whether the transaction is verified.
      If it is verified, this function returns the content to the user using transactionObserver and finish a transaction.
-     If it isn't verified, this function rethrows the verification error.
+     If it isn't verified, this function reports the purchase as failed with `SignatureInvalid` and returns nil.
      */
 #if !os(visionOS)
     private func purchase(_ product: Product, options: Set<Product.PurchaseOption>) async throws -> PurchaseDetails? {
         let result = try await product.purchase(options: options)
         switch result {
         case .success(let verification):
-            if case .verified(let transaction) = verification {
-                await PurchasedTransactions.shared.keep(transaction)
-            }
-            var purchaseDetails = await createPurchaseDetails(from: verification)
-            purchaseDetails.requestedProductId = product.id
-            purchaseDetails.impressionId = Self.impressionId
-            return purchaseDetails
+            return await answerSuccessfulPurchase(of: product, verification: verification)
         case .userCancelled:
             await purchaseProductExceptionCallbacks(productID: product.id, error: "User cancelled", reason: PurchaseFailureReason.UserCancelled.rawValue)
             return nil

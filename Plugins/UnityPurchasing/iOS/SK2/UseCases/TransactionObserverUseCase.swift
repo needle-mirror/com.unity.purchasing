@@ -80,6 +80,7 @@ public class TransactionObserverUseCase: TransactionObserverUseCaseProtocol, @un
     public func updateCustomerProductStatus() async {
         for await result in Transaction.currentEntitlements {
             do {
+                _ = try checkVerified(result)
                 let purchaseDetails = await createPurchaseDetails(from: result)
                 await updatePurchasedIdentifier(purchaseDetails)
             } catch {

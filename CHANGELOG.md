@@ -1,4 +1,11 @@
 # Changelog
+## [5.6.2] - 2026-12-04
+### Changed
+- IAP revenue performance events are now persisted until delivered.
+
+### Fixed
+- Apple (StoreKit 2) - Fixed an issue where a purchase whose transaction fails StoreKit verification could be incorrectly delivered through `OnPurchasePending`. (Since Unity IAP 5.0.4)
+
 ## [5.6.1] - 2026-12-03
 ### Changed
 - Updated the `com.unity.services.core` dependency to 1.19.1, which fixes an Editor memory leak on Unity 6000.7 and later (CoreCLR).

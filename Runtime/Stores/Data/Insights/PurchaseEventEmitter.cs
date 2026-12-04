@@ -3,13 +3,16 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 #if UNITY_INSIGHTS_REQUIREMENTS_API && ENABLE_CLOUD_SERVICES_ENGINE_DIAGNOSTICS
 using Unity.EngineDiagnostics;
 #endif
+using Uniject;
 using UnityEngine.Networking;
 using UnityEngine.Purchasing.PaymentProviderService;
 using UnityEngine.Purchasing.Registration;
 using UnityEngine.Purchasing.Stores.Data.Insights.Models;
+using UnityEngine.Purchasing.Utilities;
 using UnityEngine.Scripting;
 using InsightsProductType = UnityEngine.Purchasing.Stores.Data.Insights.Models.ProductType;
 using InsightsOwnershipType = UnityEngine.Purchasing.Stores.Data.Insights.Models.OwnershipType;
@@ -25,12 +28,22 @@ namespace UnityEngine.Purchasing.Stores.Data.Insights
         readonly ICoreRegistryHelper m_CoreRegistry;
         readonly string m_StoreName;
 
-        [Preserve]
+        [Preserve, Inject]
         public PurchaseEventEmitter(IPlayerData playerData, ICoreRegistryHelper coreRegistry, IStoreWrapper storeWrapper)
+            : this(playerData, coreRegistry, storeWrapper, startGatewayOutbox: true)
+        {
+        }
+
+        // Tests pass false, so they never send what the Editor's outbox holds to the gateway.
+        internal PurchaseEventEmitter(IPlayerData playerData, ICoreRegistryHelper coreRegistry, IStoreWrapper storeWrapper, bool startGatewayOutbox)
         {
             m_PlayerData = playerData;
             m_CoreRegistry = coreRegistry;
             m_StoreName = storeWrapper.name;
+            if (startGatewayOutbox)
+            {
+                StartGatewayOutbox();
+            }
 
             // Pre-warm install timestamp cache on the main thread (DI runs here).
             // BuildEnvelope is called from async Send*Event flows where the await
@@ -189,6 +202,10 @@ namespace UnityEngine.Purchasing.Stores.Data.Insights
 
         internal static void Forward(IAPSDKEvent iaps)
         {
+#if UNITY_WEBGL
+            // Insights events are not collected from WebGL yet (ULO-14189).
+            return;
+#else
             var body = PurchaseEventProtobufWriter.Write(iaps);
 
             // UNITY_INSIGHTS_REQUIREMENTS_API is a versionDefine (Unity >= 6000.7.0a7):
@@ -203,6 +220,7 @@ namespace UnityEngine.Purchasing.Stores.Data.Insights
 #else
             ForwardGateway(body);
 #endif
+#endif
         }
 
 #if UNITY_INSIGHTS_REQUIREMENTS_API && ENABLE_CLOUD_SERVICES_ENGINE_DIAGNOSTICS
@@ -216,26 +234,148 @@ namespace UnityEngine.Purchasing.Stores.Data.Insights
         }
 #endif
 
+        internal enum GatewayOutcome
+        {
+            Delivered,
+            Retryable,
+            Rejected
+        }
+
+        const int k_GatewayRequestTimeoutSeconds = 30;
+
+        static GatewayOutbox? s_GatewayOutbox;
+        // The coroutine host draining s_GatewayOutbox. UnityUtilContainer makes a new
+        // host each play session (its object is destroyed on leaving play mode, and the
+        // container is reset even with domain reload off), so a different host means
+        // the drain is not running.
+        static IUtil? s_GatewayOutboxHost;
+        static readonly UnityThreadUtils s_GatewayThreadUtils = new UnityThreadUtils();
+
+        // Main thread, in play mode: it reads Application.persistentDataPath and starts
+        // the drain coroutine. Does nothing while the drain is running.
+        internal static void StartGatewayOutbox()
+        {
+#if !(UNITY_INSIGHTS_REQUIREMENTS_API && ENABLE_CLOUD_SERVICES_ENGINE_DIAGNOSTICS) && !UNITY_WEBGL
+            if (!Application.isPlaying) return;
+
+            IUtil host = UnityUtilContainer.Instance();
+            if (ReferenceEquals(host, s_GatewayOutboxHost)) return;
+
+            // A new host gets a new outbox: sends cut short with the old host never
+            // answer and would keep their sender slots. Their files stay on disk, so
+            // the new outbox's first pass loads them again.
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var outbox = new GatewayOutbox(
+                GatewayOutboxDirectory(),
+                SendGatewayRequest,
+                () => DateTime.UtcNow,
+                () => stopwatch.ElapsedMilliseconds,
+                new GatewayCircuitBreaker(new System.Random()));
+            host.InitiateCoroutine(outbox.DrainEverySecond());
+            s_GatewayOutbox = outbox;
+            s_GatewayOutboxHost = host;
+#endif
+        }
+
+        // Not under Unity/UnityPurchasing: TransactionLog.Clear deletes that directory.
+        // Null when the platform has no writable storage; the outbox then holds
+        // events in memory only.
+        static string? GatewayOutboxDirectory()
+        {
+            try
+            {
+                return Path.Combine(Application.persistentDataPath, "Unity", "IAPInsightsOutbox");
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         static void ForwardGateway(byte[] body)
         {
-            var request = new UnityWebRequest(k_InsightsIngestUrl, UnityWebRequest.kHttpVerbPOST)
+            // Restarts the drain if a new play session has not started it yet.
+            if (s_GatewayThreadUtils.IsRunningOnMainThread)
             {
-                uploadHandler = new UploadHandlerRaw(body),
-                downloadHandler = new DownloadHandlerBuffer()
-            };
-            request.SetRequestHeader("Content-Type", "application/x-protobuf");
-            request.SetRequestHeader("Accept", "application/x-protobuf");
-            request.SetRequestHeader("X-Tenant", "iapSdk");
-            request.SetRequestHeader("X-Schema-Name", "insights.producers.iapsdk.v1alpha1.IAPSDKEvent");
-            request.SetRequestHeader("X-Schema-Version", "1");
-            request.SetRequestHeader("X-Proto-Sdk-Version", "1");
-            request.SetRequestHeader("X-SDK-Release-Version", IAPVersion.Current);
+                StartGatewayOutbox();
+            }
 
-            var op = request.SendWebRequest();
-            op.completed += _ =>
+            // Not started outside play mode: the event is dropped.
+            s_GatewayOutbox?.Enqueue(body);
+        }
+
+        // Same split as the Insights module's SendFailure::ShouldRetry: 4xx is
+        // final except 408 and 429, 501 and 505 are final, anything else that
+        // is not a success is retried.
+        internal static GatewayOutcome ClassifyGatewayResponse(UnityWebRequest.Result result, long responseCode)
+        {
+            if (result == UnityWebRequest.Result.Success) return GatewayOutcome.Delivered;
+            if (result == UnityWebRequest.Result.ConnectionError) return GatewayOutcome.Retryable;
+            if (responseCode >= 200 && responseCode < 300) return GatewayOutcome.Delivered;
+            if (responseCode == 408 || responseCode == 429) return GatewayOutcome.Retryable;
+            if (responseCode >= 400 && responseCode < 500) return GatewayOutcome.Rejected;
+            if (responseCode == 501 || responseCode == 505) return GatewayOutcome.Rejected;
+            return GatewayOutcome.Retryable;
+        }
+
+        // Delta-seconds only, the form agreed with the gateway; an HTTP date is ignored.
+        internal static int? ParseRetryAfterMs(string? header)
+        {
+            if (!int.TryParse(header, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)) return null;
+            return seconds > int.MaxValue / 1000 ? int.MaxValue : seconds * 1000;
+        }
+
+        // Always calls onDone exactly once and always disposes the request; any
+        // failure to send or to read the response counts as retryable.
+        static void SendGatewayRequest(byte[] body, Action<GatewayOutcome, int?> onDone)
+        {
+            UnityWebRequest? request = null;
+            try
+            {
+                request = new UnityWebRequest(k_InsightsIngestUrl, UnityWebRequest.kHttpVerbPOST)
+                {
+                    uploadHandler = new UploadHandlerRaw(body),
+                    downloadHandler = new DownloadHandlerBuffer(),
+                    // A timeout is a ConnectionError, so it is retried.
+                    timeout = k_GatewayRequestTimeoutSeconds
+                };
+                request.SetRequestHeader("Content-Type", "application/x-protobuf");
+                request.SetRequestHeader("Accept", "application/x-protobuf");
+                request.SetRequestHeader("X-Tenant", "iapSdk");
+                request.SetRequestHeader("X-Schema-Name", "insights.producers.iapsdk.v1alpha1.IAPSDKEvent");
+                request.SetRequestHeader("X-Schema-Version", "1");
+                request.SetRequestHeader("X-Proto-Sdk-Version", "1");
+                request.SetRequestHeader("X-SDK-Release-Version", IAPVersion.Current);
+
+                var sending = request;
+                sending.SendWebRequest().completed += _ => Complete(sending, onDone);
+                request = null;
+            }
+            catch (Exception)
+            {
+                request?.Dispose();
+                onDone(GatewayOutcome.Retryable, null);
+            }
+        }
+
+        static void Complete(UnityWebRequest request, Action<GatewayOutcome, int?> onDone)
+        {
+            var outcome = GatewayOutcome.Retryable;
+            int? retryAfterMs = null;
+            try
+            {
+                outcome = ClassifyGatewayResponse(request.result, request.responseCode);
+                retryAfterMs = ParseRetryAfterMs(request.GetResponseHeader("Retry-After"));
+            }
+            catch (Exception)
+            {
+                // Counted as retryable.
+            }
+            finally
             {
                 request.Dispose();
-            };
+                onDone(outcome, retryAfterMs);
+            }
         }
 
         // == Envelope construction (SDK + Unity APIs -> Insights model) ==

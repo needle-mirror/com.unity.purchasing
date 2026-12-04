@@ -24,6 +24,7 @@ namespace UnityEngine.Purchasing.Stores.Data.Insights
         {
             m_PlayerData = playerData;
             m_CoreRegistry = coreRegistry;
+            PurchaseEventEmitter.StartGatewayOutbox();
 
             // Pre-warm install timestamp cache on the main thread for the same
             // reason PurchaseEventEmitter does (the BuildEnvelope await can
